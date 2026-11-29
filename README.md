@@ -199,7 +199,7 @@ MaternaLens-AI/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/GDAMPraveen/MaternaLens-AI.git
+git clone [https://github.com/GDAMPraveen/MaternaLens-AI.git](https://github.com/GDAMPraveen/MaternaLens-AI.git)
 cd MaternaLens-AI
 ```
 
@@ -223,4 +223,20 @@ source venv/Scripts/activate
 pip install -r requirements.txt
 ```
 
-### 5. Configure IBM watsonx.ai
+### 5. Configure IBM watsonx.ai (Optional)
+
+Create a `.env` file in the project root with your IBM Cloud credentials:
+
+```env
+IBM_WATSONX_URL=your_ibm_watsonx_url
+IBM_WATSONX_API_KEY=your_ibm_watsonx_api_key
+IBM_WATSONX_PROJECT_ID=your_ibm_watsonx_project_id
+```
+
+*(If deploying on Streamlit Community Cloud, add these same three keys under **Manage app → Settings → Secrets**. Without credentials, MaternaLens AI automatically runs using its local deterministic analysis engine.)*
+
+### 6. Run the application
+
+```bash
+streamlit run app.py
+```
