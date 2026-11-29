@@ -1,6 +1,7 @@
 import os
-import pandas as pd
 
+import pandas as pd
+import streamlit as st
 from dotenv import load_dotenv
 from ibm_watsonx_ai import Credentials
 from ibm_watsonx_ai.foundation_models import ModelInference
@@ -11,9 +12,9 @@ load_dotenv()
 # FORMATTING
 # ============================================================
 
+
 def format_number(value, decimals=2):
     """Safely format numeric values."""
-
     if value is None:
         return "N/A"
 
@@ -21,35 +22,44 @@ def format_number(value, decimals=2):
         return f"{float(value):,.{decimals}f}"
     except (TypeError, ValueError):
         return str(value)
+
+
 # ============================================================
 # IBM CREDENTIALS
 # ============================================================
 
-def get_ibm_credentials():
-    """Load IBM watsonx.ai credentials from environment variables."""
 
-    url = os.getenv("IBM_WATSONX_URL")
-    api_key = os.getenv("IBM_WATSONX_API_KEY")
-    project_id = os.getenv("IBM_WATSONX_PROJECT_ID")
+def _get_secret(key):
+    """Read a credential from environment variables or Streamlit secrets."""
+    value = os.getenv(key)
+    if value:
+        return value
+    try:
+        return st.secrets.get(key)
+    except Exception:
+        return None
+
+
+def get_ibm_credentials():
+    """Load IBM watsonx.ai credentials from env vars or Streamlit secrets."""
+    url = _get_secret("IBM_WATSONX_URL")
+    api_key = _get_secret("IBM_WATSONX_API_KEY")
+    project_id = _get_secret("IBM_WATSONX_PROJECT_ID")
 
     if not url or not api_key or not project_id:
         return None, None
 
-    credentials = Credentials(
-        url=url,
-        api_key=api_key
-    )
-
+    credentials = Credentials(url=url, api_key=api_key)
     return credentials, project_id
+
+
 # ============================================================
 # IBM WATSONX AI
 # ============================================================
 
-def generate_ibm_response(prompt, credentials, project_id):
-    """
-    Generate an AI response using IBM watsonx.ai Chat API.
-    """
 
+def generate_ibm_response(prompt, credentials, project_id):
+    """Generate an AI response using IBM watsonx.ai Chat API."""
     if not credentials or not project_id:
         return None
 
@@ -57,20 +67,12 @@ def generate_ibm_response(prompt, credentials, project_id):
         model = ModelInference(
             model_id="meta-llama/llama-3-3-70b-instruct",
             credentials=credentials,
-            project_id=project_id
+            project_id=project_id,
         )
 
         response = model.chat(
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ],
-            params={
-                "max_tokens": 300,
-                "temperature": 0.2
-            }
+            messages=[{"role": "user", "content": prompt}],
+            params={"max_tokens": 300, "temperature": 0.2},
         )
 
         return response["choices"][0]["message"]["content"]
@@ -78,18 +80,18 @@ def generate_ibm_response(prompt, credentials, project_id):
     except Exception as e:
         return f"IBM AI error: {str(e)}"
 
+
 def build_maternal_health_prompt(df, analysis_results):
     """
     Build a grounded prompt for IBM AI using only
     values already calculated by the MaternaLens analyzer.
     """
-
     mmr = analysis_results.get("mmr") or {}
     target = analysis_results.get("target") or {}
-    coverage = analysis_results.get(
-        "coverage_gap",
-        analysis_results.get("coverage")
-    ) or {}
+    coverage = (
+        analysis_results.get("coverage_gap", analysis_results.get("coverage"))
+        or {}
+    )
 
     initial_mmr = mmr.get("initial_value")
     latest_mmr = mmr.get("latest_value")
@@ -100,14 +102,9 @@ def build_maternal_health_prompt(df, analysis_results):
     gap = target.get("gap")
 
     skilled = coverage.get(
-        "skilled_attendance_1yr",
-        coverage.get("skilled_1yr")
+        "skilled_attendance_1yr", coverage.get("skilled_1yr")
     )
-
-    anc = coverage.get(
-        "anc_4plus",
-        coverage.get("antenatal_4plus")
-    )
+    anc = coverage.get("anc_4plus", coverage.get("antenatal_4plus"))
 
     prompt = f"""
 You are the AI analyst for MaternaLens AI.
@@ -147,15 +144,16 @@ Provide exactly 3 concise bullet points:
 
 Keep the interpretation factual, concise, and data-driven.
 """
-
     return prompt
+
+
 # ============================================================
 # MMR INSIGHT
 # ============================================================
 
+
 def generate_mmr_insight(mmr_analysis):
     """Generate an interpretable maternal mortality insight."""
-
     if not mmr_analysis:
         return (
             "Maternal mortality analysis is not available "
@@ -168,10 +166,7 @@ def generate_mmr_insight(mmr_analysis):
     percentage = mmr_analysis.get("percentage_reduction")
 
     if latest is None:
-        return (
-            "A latest maternal mortality value could not "
-            "be identified."
-        )
+        return "A latest maternal mortality value could not be identified."
 
     text = (
         f"The latest maternal mortality ratio is "
@@ -179,23 +174,12 @@ def generate_mmr_insight(mmr_analysis):
     )
 
     if initial is not None:
-        text += (
-            f" The initial recorded value was "
-            f"{format_number(initial)}."
-        )
+        text += f" The initial recorded value was {format_number(initial)}."
 
     if reduction is not None:
-        text += (
-            f" This represents a reduction of "
-            f"{format_number(reduction)}"
-        )
-
+        text += f" This represents a reduction of {format_number(reduction)}"
         if percentage is not None:
-            text += (
-                f", equivalent to "
-                f"{format_number(percentage)}%"
-            )
-
+            text += f", equivalent to {format_number(percentage)}%"
         text += " over the available observation period."
 
     return text
@@ -205,9 +189,9 @@ def generate_mmr_insight(mmr_analysis):
 # SDG TARGET INSIGHT
 # ============================================================
 
+
 def generate_target_insight(target_analysis):
     """Interpret progress toward SDG 3.1."""
-
     if not target_analysis:
         return (
             "SDG 3.1 target analysis could not be "
@@ -232,25 +216,25 @@ def generate_target_insight(target_analysis):
         return (
             f"The latest maternal mortality ratio is "
             f"{format_number(latest)}, which has reached "
-            f"the SDG 3.1 target of "
-            f"{format_number(target)} per 100,000 "
-            f"live births."
+            f"the SDG 3.1 target of {format_number(target)} "
+            f"per 100,000 live births."
         )
+
+    if gap is None:
+        gap = latest - target
 
     text = (
         f"The latest maternal mortality ratio is "
         f"{format_number(latest)} per 100,000 live births, "
         f"which is {format_number(abs(gap))} above the "
-        f"SDG 3.1 target of "
-        f"{format_number(target)}."
+        f"SDG 3.1 target of {format_number(target)}."
     )
 
     if additional_reduction is not None:
         text += (
             f" An additional reduction of approximately "
-            f"{format_number(additional_reduction)}% "
-            f"from the latest value would be required "
-            f"to reach the target."
+            f"{format_number(additional_reduction)}% from the latest "
+            f"value would be required to reach the target."
         )
 
     return text
@@ -260,9 +244,9 @@ def generate_target_insight(target_analysis):
 # COVERAGE GAP INSIGHT
 # ============================================================
 
+
 def generate_coverage_gap_insight(coverage):
     """Interpret maternal healthcare coverage."""
-
     if not coverage:
         return (
             "Comparable maternal healthcare coverage "
@@ -270,19 +254,10 @@ def generate_coverage_gap_insight(coverage):
         )
 
     skilled = coverage.get(
-        "skilled_attendance_1yr",
-        coverage.get("skilled_1yr")
+        "skilled_attendance_1yr", coverage.get("skilled_1yr")
     )
-
-    anc = coverage.get(
-        "anc_4plus",
-        coverage.get("antenatal_4plus")
-    )
-
-    gap = coverage.get(
-        "gap",
-        coverage.get("coverage_gap")
-    )
+    anc = coverage.get("anc_4plus", coverage.get("antenatal_4plus"))
+    gap = coverage.get("gap", coverage.get("coverage_gap"))
 
     if skilled is None and anc is None:
         return (
@@ -293,23 +268,16 @@ def generate_coverage_gap_insight(coverage):
     text = "Maternal healthcare coverage analysis: "
 
     if skilled is not None:
-        text += (
-            f"skilled birth attendance is "
-            f"{format_number(skilled, 1)}%"
-        )
+        text += f"skilled birth attendance is {format_number(skilled, 1)}%"
 
     if anc is not None:
         if skilled is not None:
             text += (
-                f", while antenatal care with "
-                f"4+ visits is "
+                f", while antenatal care with 4+ visits is "
                 f"{format_number(anc, 1)}%"
             )
         else:
-            text += (
-                f"antenatal care with 4+ visits is "
-                f"{format_number(anc, 1)}%"
-            )
+            text += f"antenatal care with 4+ visits is {format_number(anc, 1)}%"
 
     if gap is not None:
         text += (
@@ -324,42 +292,27 @@ def generate_coverage_gap_insight(coverage):
 # DATASET OVERVIEW
 # ============================================================
 
+
 def generate_dataset_overview(df, analysis_results=None):
     """Create a concise overview of the uploaded dataset."""
-
     rows = len(df)
     columns = len(df.columns)
-
-    missing = int(
-        df.isna().sum().sum()
-    )
-
-    duplicates = int(
-        df.duplicated().sum()
-    )
+    missing = int(df.isna().sum().sum())
+    duplicates = int(df.duplicated().sum())
 
     overview = (
-        f"The dataset contains {rows:,} records across "
-        f"{columns:,} columns."
+        f"The dataset contains {rows:,} records across {columns:,} columns."
     )
 
     if missing:
-        overview += (
-            f" There are {missing:,} missing cell values."
-        )
+        overview += f" There are {missing:,} missing cell values."
     else:
-        overview += (
-            " No missing cell values were detected."
-        )
+        overview += " No missing cell values were detected."
 
     if duplicates:
-        overview += (
-            f" {duplicates:,} duplicate rows were detected."
-        )
+        overview += f" {duplicates:,} duplicate rows were detected."
     else:
-        overview += (
-            " No duplicate rows were detected."
-        )
+        overview += " No duplicate rows were detected."
 
     return overview
 
@@ -368,18 +321,12 @@ def generate_dataset_overview(df, analysis_results=None):
 # DATA QUALITY INSIGHT
 # ============================================================
 
+
 def generate_data_quality_insight(df, validation=None):
     """Interpret basic dataset quality."""
-
     rows = len(df)
-
-    missing = int(
-        df.isna().sum().sum()
-    )
-
-    duplicates = int(
-        df.duplicated().sum()
-    )
+    missing = int(df.isna().sum().sum())
+    duplicates = int(df.duplicated().sum())
 
     if missing == 0 and duplicates == 0:
         return (
@@ -387,19 +334,13 @@ def generate_data_quality_insight(df, validation=None):
             "no missing cells or duplicate rows detected."
         )
 
-    parts = [
-        f"The dataset contains {rows:,} records."
-    ]
+    parts = [f"The dataset contains {rows:,} records."]
 
     if missing:
-        parts.append(
-            f"{missing:,} missing cell values were detected."
-        )
+        parts.append(f"{missing:,} missing cell values were detected.")
 
     if duplicates:
-        parts.append(
-            f"{duplicates:,} duplicate rows were detected."
-        )
+        parts.append(f"{duplicates:,} duplicate rows were detected.")
 
     return " ".join(parts)
 
@@ -408,39 +349,24 @@ def generate_data_quality_insight(df, validation=None):
 # RELATIONSHIP INSIGHT
 # ============================================================
 
+
 def generate_relationship_insight(correlation):
     """Interpret correlation analysis results."""
-
     if not correlation:
-        return (
-            "Relationship analysis is not available."
-        )
+        return "Relationship analysis is not available."
 
     if not correlation.get("applicable"):
         reason = correlation.get(
-            "reason",
-            "There are not enough comparable observations."
+            "reason", "There are not enough comparable observations."
         )
+        return f"Relationship analysis is not applicable: {reason}"
 
-        return (
-            "Relationship analysis is not applicable: "
-            f"{reason}"
-        )
-
-    indicators = correlation.get(
-        "indicators",
-        0
-    )
-
-    observations = correlation.get(
-        "observations",
-        0
-    )
+    indicators = correlation.get("indicators", 0)
+    observations = correlation.get("observations", 0)
 
     return (
-        f"Relationship analysis is available across "
-        f"{indicators} comparable indicators using "
-        f"{observations} observations."
+        f"Relationship analysis is available across {indicators} "
+        f"comparable indicators using {observations} observations."
     )
 
 
@@ -448,109 +374,52 @@ def generate_relationship_insight(correlation):
 # KEY INSIGHTS
 # ============================================================
 
-def generate_key_insights(
-    df,
-    analysis_results,
-    validation=None
-):
-    """
-    Generate structured insights from the complete
-    analysis pipeline.
-    """
 
-    insights = []
-
-    # --------------------------------------------------------
-    # DATASET
-    # --------------------------------------------------------
-
-    insights.append(
+def generate_key_insights(df, analysis_results, validation=None):
+    """Generate structured insights from the complete analysis pipeline."""
+    insights = [
         {
             "category": "Dataset",
-            "insight": generate_dataset_overview(
-                df,
-                analysis_results
-            )
-        }
-    )
-
-    # --------------------------------------------------------
-    # DATA QUALITY
-    # --------------------------------------------------------
-
-    insights.append(
+            "insight": generate_dataset_overview(df, analysis_results),
+        },
         {
             "category": "Data Quality",
-            "insight": generate_data_quality_insight(
-                df,
-                validation
-            )
-        }
-    )
-
-    # --------------------------------------------------------
-    # MMR
-    # --------------------------------------------------------
+            "insight": generate_data_quality_insight(df, validation),
+        },
+    ]
 
     mmr = analysis_results.get("mmr")
-
     if mmr:
         insights.append(
             {
                 "category": "Maternal Mortality",
-                "insight": generate_mmr_insight(mmr)
+                "insight": generate_mmr_insight(mmr),
             }
         )
-
-    # --------------------------------------------------------
-    # SDG TARGET
-    # --------------------------------------------------------
 
     target = analysis_results.get("target")
-
     if target:
         insights.append(
-            {
-                "category": "SDG 3.1",
-                "insight": generate_target_insight(target)
-            }
+            {"category": "SDG 3.1", "insight": generate_target_insight(target)}
         )
 
-    # --------------------------------------------------------
-    # COVERAGE
-    # --------------------------------------------------------
-
     coverage = analysis_results.get(
-        "coverage_gap",
-        analysis_results.get("coverage")
+        "coverage_gap", analysis_results.get("coverage")
     )
-
     if coverage:
         insights.append(
             {
                 "category": "Healthcare Coverage",
-                "insight": generate_coverage_gap_insight(
-                    coverage
-                )
+                "insight": generate_coverage_gap_insight(coverage),
             }
         )
 
-    # --------------------------------------------------------
-    # RELATIONSHIPS
-    # --------------------------------------------------------
-
-    correlation = analysis_results.get(
-        "correlation"
-    )
-
+    correlation = analysis_results.get("correlation")
     if correlation:
-
         insights.append(
             {
                 "category": "Relationships",
-                "insight": generate_relationship_insight(
-                    correlation
-                )
+                "insight": generate_relationship_insight(correlation),
             }
         )
 
@@ -561,208 +430,107 @@ def generate_key_insights(
 # QUESTION ANSWERING
 # ============================================================
 
-def answer_question(
-    question,
-    df,
-    analysis_results
-):
+
+def answer_question(question, df, analysis_results):
     """
     Basic natural-language question answering.
 
     This local rule-based engine will later be replaced/
     enhanced with IBM watsonx.ai.
     """
-
     question = str(question).lower().strip()
-
     mmr = analysis_results.get("mmr")
     target = analysis_results.get("target")
 
-    # --------------------------------------------------------
-    # LATEST MMR
-    # --------------------------------------------------------
-
+    # Latest MMR
     if (
         "latest mmr" in question
         or "current mmr" in question
         or "latest maternal mortality" in question
     ):
-
         if mmr and mmr.get("latest_value") is not None:
-
             return (
-                f"The latest recorded maternal mortality "
-                f"ratio is "
+                f"The latest recorded maternal mortality ratio is "
                 f"{format_number(mmr['latest_value'])} "
                 f"per 100,000 live births."
             )
+        return "A latest maternal mortality ratio could not be identified."
 
-        return (
-            "A latest maternal mortality ratio could "
-            "not be identified."
-        )
-
-    # --------------------------------------------------------
-    # INITIAL MMR
-    # --------------------------------------------------------
-
-    if (
-        "initial mmr" in question
-        or "starting mmr" in question
-    ):
-
+    # Initial MMR
+    if "initial mmr" in question or "starting mmr" in question:
         if mmr and mmr.get("initial_value") is not None:
-
             return (
-                f"The initial recorded maternal mortality "
-                f"ratio is "
+                f"The initial recorded maternal mortality ratio is "
                 f"{format_number(mmr['initial_value'])} "
                 f"per 100,000 live births."
             )
+        return "An initial maternal mortality value could not be identified."
 
-        return (
-            "An initial maternal mortality value could "
-            "not be identified."
-        )
-
-    # --------------------------------------------------------
-    # REDUCTION
-    # --------------------------------------------------------
-
+    # Reduction
     if (
-        "how much" in question
-        and "reduced" in question
+        "how much" in question and "reduced" in question
     ) or "mmr reduction" in question:
-
         if mmr:
-
-            reduction = mmr.get(
-                "absolute_reduction"
-            )
-
-            percentage = mmr.get(
-                "percentage_reduction"
-            )
-
+            reduction = mmr.get("absolute_reduction")
+            percentage = mmr.get("percentage_reduction")
             if reduction is not None:
-
                 response = (
                     f"Maternal mortality decreased by "
-                    f"{format_number(reduction)} "
-                    f"deaths per 100,000 live births."
+                    f"{format_number(reduction)} deaths per 100,000 live births."
                 )
-
                 if percentage is not None:
                     response += (
-                        f" This is a "
-                        f"{format_number(percentage)}% "
-                        f"reduction."
+                        f" This is a {format_number(percentage)}% reduction."
                     )
-
                 return response
+        return "MMR reduction could not be calculated."
 
-        return (
-            "MMR reduction could not be calculated."
-        )
-
-    # --------------------------------------------------------
-    # TARGET
-    # --------------------------------------------------------
-
-    if (
-        "target" in question
-        or "sdg 3.1" in question
-    ):
-
+    # Target
+    if "target" in question or "sdg 3.1" in question:
         if target:
-            return generate_target_insight(
-                target
-            )
+            return generate_target_insight(target)
+        return "SDG 3.1 target analysis is not available."
 
-        return (
-            "SDG 3.1 target analysis is not available."
-        )
-
-    # --------------------------------------------------------
-    # DATASET SIZE
-    # --------------------------------------------------------
-
+    # Dataset size
     if (
         "how many records" in question
         or "number of records" in question
         or "rows" in question
     ):
+        return f"The dataset contains {len(df):,} records."
 
-        return (
-            f"The dataset contains "
-            f"{len(df):,} records."
-        )
+    # Columns
+    if "columns" in question or "variables" in question:
+        return f"The dataset contains {len(df.columns):,} columns."
 
-    # --------------------------------------------------------
-    # COLUMNS
-    # --------------------------------------------------------
-
-    if (
-        "columns" in question
-        or "variables" in question
-    ):
-
-        return (
-            f"The dataset contains "
-            f"{len(df.columns):,} columns."
-        )
-
-    # --------------------------------------------------------
-    # SUMMARY
-    # --------------------------------------------------------
-
+    # Summary
     if (
         "summary" in question
         or "overall" in question
         or "overview" in question
     ):
-
-        parts = [
-            generate_dataset_overview(
-                df,
-                analysis_results
-            )
-        ]
-
+        parts = [generate_dataset_overview(df, analysis_results)]
         if mmr:
-            parts.append(
-                generate_mmr_insight(mmr)
-            )
-
+            parts.append(generate_mmr_insight(mmr))
         if target:
-            parts.append(
-                generate_target_insight(target)
-            )
-
+            parts.append(generate_target_insight(target))
         return " ".join(parts)
 
-    # --------------------------------------------------------
-    # FALLBACK
-    # --------------------------------------------------------
-
+    # Fallback
     return (
-        "I can currently answer questions about the "
-        "dataset structure, maternal mortality, MMR "
-        "reduction, SDG 3.1 target progress, and "
-        "available maternal-health indicators. "
-        "IBM watsonx.ai provides more flexible "
-        "natural-language reasoning."
+        "I can currently answer questions about the dataset structure, "
+        "maternal mortality, MMR reduction, SDG 3.1 target progress, and "
+        "available maternal-health indicators. IBM watsonx.ai provides more "
+        "flexible natural-language reasoning."
     )
 
 
 # ============================================================
 # COMPLETE AI PIPELINE
 # ============================================================
-def generate_ai_insights(
-    df,
-    analysis_results,
-    validation=None
-):
+
+
+def generate_ai_insights(df, analysis_results, validation=None):
     """
     Complete AI interpretation layer.
 
@@ -770,44 +538,16 @@ def generate_ai_insights(
     calculations and IBM watsonx.ai for natural-language
     interpretation when IBM credentials are available.
     """
-
-    # --------------------------------------------------------
-    # LOCAL DETERMINISTIC INSIGHTS
-    # --------------------------------------------------------
-
-    key_insights = generate_key_insights(
-        df,
-        analysis_results,
-        validation
-    )
-
+    key_insights = generate_key_insights(df, analysis_results, validation)
     mmr = analysis_results.get("mmr")
     target = analysis_results.get("target")
 
-    # --------------------------------------------------------
-    # IBM WATSONX AI
-    # --------------------------------------------------------
-
     credentials, project_id = get_ibm_credentials()
-
     ibm_insight = None
 
     if credentials and project_id:
-
-        prompt = build_maternal_health_prompt(
-            df,
-            analysis_results
-        )
-
-        ibm_insight = generate_ibm_response(
-            prompt,
-            credentials,
-            project_id
-        )
-
-    # --------------------------------------------------------
-    # FINAL AI OUTPUT
-    # --------------------------------------------------------
+        prompt = build_maternal_health_prompt(df, analysis_results)
+        ibm_insight = generate_ibm_response(prompt, credentials, project_id)
 
     return {
         "engine": (
@@ -815,46 +555,20 @@ def generate_ai_insights(
             if ibm_insight
             else "MaternaLens AI Local Engine"
         ),
-
         "status": "ready",
-
-        # IBM-generated interpretation
         "ibm_insight": ibm_insight,
-
-        # Existing deterministic insights
         "insights": key_insights,
-
         "key_insights": key_insights,
-
-        "mmr_insight": generate_mmr_insight(
-            mmr
-        ),
-
-        "target_insight": generate_target_insight(
-            target
-        ),
-
+        "mmr_insight": generate_mmr_insight(mmr),
+        "target_insight": generate_target_insight(target),
         "coverage_insight": generate_coverage_gap_insight(
             analysis_results.get(
-                "coverage_gap",
-                analysis_results.get("coverage")
+                "coverage_gap", analysis_results.get("coverage")
             )
         ),
-
-        "relationship_insight":
-            generate_relationship_insight(
-                analysis_results.get("correlation")
-            ),
-
-        "dataset_overview":
-            generate_dataset_overview(
-                df,
-                analysis_results
-            ),
-
-        "data_quality":
-            generate_data_quality_insight(
-                df,
-                validation
-            ),
+        "relationship_insight": generate_relationship_insight(
+            analysis_results.get("correlation")
+        ),
+        "dataset_overview": generate_dataset_overview(df, analysis_results),
+        "data_quality": generate_data_quality_insight(df, validation),
     }
